@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import EnquiriesTab from "@/components/EnquiriesTab";
 import InboxTab, { type Channels } from "@/components/InboxTab";
 import MonthlyTab from "@/components/MonthlyTab";
 import PaymentsScreen from "@/components/PaymentsScreen";
@@ -10,13 +11,14 @@ import { BUSINESS_NAME } from "@/lib/reminders";
 import { pullTelegram, pullWhatsApp } from "@/lib/process";
 import { getState, subscribe } from "@/lib/store";
 
-type Tab = "today" | "monthly" | "single" | "inbox";
+type Tab = "today" | "monthly" | "single" | "inbox" | "enquiries";
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "today", label: "Home", icon: "M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5" },
   { id: "monthly", label: "Monthly", icon: "M5 5h14v15H5zM5 9h14M9 3v4M15 3v4" },
   { id: "single", label: "Single", icon: "M6 4h12v16l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6" },
   { id: "inbox", label: "Inbox", icon: "M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1H10l-5 4v-4a1 1 0 01-1-1V6a1 1 0 011-1zM8 9.5h8M8 12.5h5" },
+  { id: "enquiries", label: "Enquiries", icon: "M4 6h16v12H4zM4 7l8 6 8-6" },
 ];
 
 // The dashboard depends on the real current time and data saved in this browser,
@@ -128,6 +130,7 @@ function Dashboard() {
               {tab === "monthly" && <MonthlyTab state={state} />}
               {tab === "single" && <SingleTab state={state} onOpenPayments={openPayments} />}
               {tab === "inbox" && <InboxTab state={state} channels={channels} />}
+              {tab === "enquiries" && <EnquiriesTab />}
             </>
           )}
         </main>
