@@ -26,7 +26,7 @@ describe.skipIf(!process.env.LIVE_AI)("live AI", () => {
     const started = Date.now();
     const res = await fetch(`${BASE_URL}/api/understand`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-owner-password": process.env.OWNER_PASSWORD ?? "" },
       body: JSON.stringify({ text: m.text, receivedAt: m.at, sender }),
     });
     const ms = Date.now() - started;

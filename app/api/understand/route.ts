@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requireOwner, withinLimit } from "@/lib/ownerAuth";
 import { buildUserMessage, SYSTEM_PROMPT } from "@/lib/prompt";
 import { UnderstandingSchema, type SenderContext } from "@/lib/understandSchema";
 
@@ -25,7 +26,13 @@ const RESPONSE_FORMAT = {
 
 // POST /api/understand  { text, image?, receivedAt, sender }
 // Runs on the server only, so the API key never reaches the browser.
+// Owner only, and at most 60 messages per 10 minutes, so nobody else can spend the AI credit.
 export async function POST(request: Request) {
+  const denied = requireOwner(request);
+  if (denied) return denied;
+  if (!withinLimit(request, "understand", 60, 10 * 60_000)) {
+    return Response.json({ error: "Too many messages in a short time. Trying again in a minute." }, { status: 429 });
+  }
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return Response.json(

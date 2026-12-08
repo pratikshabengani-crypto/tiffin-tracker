@@ -62,8 +62,11 @@ describe("webhook routes", () => {
     delete process.env.WHATSAPP_ACCESS_TOKEN;
     delete process.env.KV_REST_API_URL;
     delete process.env.UPSTASH_REDIS_REST_URL;
+    process.env.OWNER_PASSWORD = "test-owner";
     clearMemoryMailbox();
   });
+  const inbox = (url: string, password: string | null = "test-owner") =>
+    inboxGET(new Request(url, { headers: password ? { "x-owner-password": password } : {} }));
   afterAll(() => {
     process.env = saved;
   });
@@ -80,27 +83,32 @@ describe("webhook routes", () => {
     expect((await webhookPOST(signedPost(webhook([textMessage("wamid.10", "aaj lunch nahi chahiye")])))).status).toBe(200);
     expect((await webhookPOST(signedPost(webhook([textMessage("wamid.10", "aaj lunch nahi chahiye")])))).status).toBe(200);
 
-    const res = await inboxGET(new Request("http://localhost/api/inbox?after=0"));
+    const res = await inbox("http://localhost/api/inbox?after=0");
     const data = await res.json();
     expect(data.connected).toBe(true);
     expect(data.messages).toHaveLength(1);
     expect(data.messages[0]).toMatchObject({ id: "wamid.10", from: "919845011111", text: "aaj lunch nahi chahiye" });
     expect(data.next).toBe(1);
 
-    const later = await (await inboxGET(new Request("http://localhost/api/inbox?after=1"))).json();
+    const later = await (await inbox("http://localhost/api/inbox?after=1")).json();
     expect(later.messages).toHaveLength(0);
   });
 
   it("rejects messages that weren't signed by Meta", async () => {
     const res = await webhookPOST(signedPost(webhook([textMessage("wamid.11", "hi")]), "attacker-secret"));
     expect(res.status).toBe(401);
-    const data = await (await inboxGET(new Request("http://localhost/api/inbox?after=0"))).json();
+    const data = await (await inbox("http://localhost/api/inbox?after=0")).json();
     expect(data.messages).toHaveLength(0);
+  });
+
+  it("refuses to show messages without the right owner password", async () => {
+    expect((await inbox("http://localhost/api/inbox", null)).status).toBe(401);
+    expect((await inbox("http://localhost/api/inbox", "guess")).status).toBe(401);
   });
 
   it("reports not connected when WhatsApp isn't set up", async () => {
     delete process.env.WHATSAPP_APP_SECRET;
-    const data = await (await inboxGET(new Request("http://localhost/api/inbox"))).json();
+    const data = await (await inbox("http://localhost/api/inbox")).json();
     expect(data).toMatchObject({ connected: false, messages: [] });
   });
 });

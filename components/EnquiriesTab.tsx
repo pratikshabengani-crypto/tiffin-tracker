@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDay, formatTime, istDate } from "@/lib/rules/time";
+import { forgetOwnerPassword, ownerPassword, saveOwnerPassword } from "@/lib/ownerKey";
 import { whatsappLink } from "@/lib/reminders";
 
 // One row from the customer website's form (Supabase table `enquiries`).
@@ -26,20 +27,10 @@ const INTEREST_LABELS: Record<string, string> = {
   question: "A question",
 };
 
-const PASSWORD_KEY = "khana-khata:owner-password";
-
 type Load = { kind: "idle" | "loading" } | { kind: "locked"; error?: string } | { kind: "error"; message: string } | { kind: "off" } | { kind: "ok"; enquiries: Enquiry[] };
 
-function savedPassword(): string | null {
-  try {
-    return sessionStorage.getItem(PASSWORD_KEY);
-  } catch {
-    return null;
-  }
-}
-
 export default function EnquiriesTab() {
-  const [load, setLoad] = useState<Load>(() => (savedPassword() ? { kind: "loading" } : { kind: "locked" }));
+  const [load, setLoad] = useState<Load>(() => (ownerPassword() ? { kind: "loading" } : { kind: "locked" }));
   const [typed, setTyped] = useState("");
 
   const fetchEnquiries = useCallback(async (password: string) => {
@@ -47,22 +38,22 @@ export default function EnquiriesTab() {
     try {
       const res = await fetch("/api/enquiries", { headers: { "x-owner-password": password } });
       const data = await res.json();
-      if (res.status === 401) {
-        sessionStorage.removeItem(PASSWORD_KEY);
-        return setLoad({ kind: "locked", error: "That password isn’t right." });
+      if (res.status === 401 || res.status === 429) {
+        if (res.status === 401) forgetOwnerPassword();
+        return setLoad({ kind: "locked", error: res.status === 429 ? data.error : "That password isn’t right." });
       }
       if (!res.ok) return setLoad({ kind: "error", message: data.error ?? "Couldn’t load enquiries." });
       if (!data.configured) return setLoad({ kind: "off" });
-      sessionStorage.setItem(PASSWORD_KEY, password);
+      saveOwnerPassword(password);
       setLoad({ kind: "ok", enquiries: data.enquiries });
     } catch {
       setLoad({ kind: "error", message: "Couldn’t reach the app’s server. Check your internet connection." });
     }
   }, []);
 
-  // Stay unlocked for this browser tab once the password was right.
+  // Stay unlocked on this device once the password was right.
   useEffect(() => {
-    const saved = savedPassword();
+    const saved = ownerPassword();
     if (saved) void Promise.resolve().then(() => fetchEnquiries(saved));
   }, [fetchEnquiries]);
 
@@ -112,7 +103,7 @@ export default function EnquiriesTab() {
           <button
             type="button"
             onClick={() => {
-              const saved = sessionStorage.getItem(PASSWORD_KEY);
+              const saved = ownerPassword();
               if (saved) void fetchEnquiries(saved);
             }}
             className="shrink-0 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700"

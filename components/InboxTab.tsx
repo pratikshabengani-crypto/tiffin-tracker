@@ -7,11 +7,12 @@ import { resolveOutcome, setSettled } from "@/lib/actions";
 import { choicesFor, type Choice } from "@/lib/choices";
 import { isSettled, nowOf, type AppState, type Message, type Outcome, type Resolution } from "@/lib/state";
 import { resetDemo, updateState } from "@/lib/store";
+import OwnerUnlock from "./OwnerUnlock";
 
-export type ChannelStatus = { connected: boolean; error?: string };
+export type ChannelStatus = { connected: boolean; error?: string; locked?: boolean };
 export type Channels = { whatsapp: ChannelStatus; telegram: ChannelStatus };
 
-export default function InboxTab({ state, channels }: { state: AppState; channels: Channels }) {
+export default function InboxTab({ state, channels, onUnlock }: { state: AppState; channels: Channels; onUnlock: () => void }) {
   const [view, setView] = useState<"open" | "settled">("open");
   const sorted = [...state.messages].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   const open = sorted.filter((m) => !isSettled(m));
@@ -28,9 +29,10 @@ export default function InboxTab({ state, channels }: { state: AppState; channel
         <p className="text-sm text-zinc-500">Customer messages, and what the app did with each one.</p>
       </div>
 
+      {channels.telegram.locked && <OwnerUnlock onUnlock={onUnlock} />}
       <ChannelProblem name="Telegram" status={channels.telegram} />
       <ChannelProblem name="WhatsApp" status={channels.whatsapp} />
-      {!channels.telegram.connected && !channels.whatsapp.connected && (
+      {!channels.telegram.locked && !channels.telegram.connected && !channels.whatsapp.connected && (
         <p className="rounded-xl bg-white p-3 text-xs text-zinc-500 shadow-sm">
           No messaging app is connected yet. Add your Telegram bot token to start receiving messages.
         </p>

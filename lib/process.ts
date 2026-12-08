@@ -1,6 +1,7 @@
 import { applyMessage, normalizePhone, senderContext } from "./applyMessage";
 import { toSmallJpeg } from "./image";
 import type { MailboxMessage } from "./mailbox";
+import { forgetOwnerPassword, ownerHeaders, ownerPassword } from "./ownerKey";
 import { istDate } from "./rules/time";
 import { getState, updateState } from "./store";
 import type { Understanding } from "./understandSchema";
@@ -31,7 +32,7 @@ export async function processMessage(draft: IncomingDraft): Promise<{ ok: true; 
   try {
     const res = await fetch("/api/understand", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...ownerHeaders() },
       body: JSON.stringify({ text: draft.text, image, receivedAt: draft.receivedAt, sender }),
     });
     data = await res.json();
@@ -61,14 +62,19 @@ let telegramPausedUntil = 0;
 
 // Picks up messages sent to the Telegram bot and processes them in order.
 // Telegram is only told a message is handled once it has been processed here.
-export async function pullTelegram(): Promise<{ connected: boolean; processed: number; error?: string }> {
+export async function pullTelegram(): Promise<{ connected: boolean; processed: number; error?: string; locked?: boolean }> {
+  if (!ownerPassword()) return { connected: true, processed: 0, locked: true }; // owner hasn't unlocked this device yet
   if (Date.now() < telegramPausedUntil) return { connected: true, processed: 0 };
 
   const offset = getState().tgOffset ?? 0;
   let data: { connected?: boolean; messages?: MailboxMessage[]; next?: number; error?: string };
   try {
-    const res = await fetch(`/api/telegram?offset=${offset}`);
+    const res = await fetch(`/api/telegram?offset=${offset}`, { headers: ownerHeaders() });
     data = await res.json();
+    if (res.status === 401) {
+      forgetOwnerPassword(); // wrong or changed password: ask again
+      return { connected: true, processed: 0, locked: true };
+    }
     if (!res.ok) throw new Error(data.error);
   } catch {
     telegramPausedUntil = Date.now() + 60_000;
@@ -99,12 +105,14 @@ let pausedUntil = 0;
 // Called every few seconds. If something fails (e.g. the AI key isn't set), it waits a
 // minute before trying again, and the message stays in the mailbox until it works.
 export async function pullWhatsApp(): Promise<{ connected: boolean; processed: number; error?: string }> {
+  if (!ownerPassword()) return { connected: false, processed: 0 };
   if (Date.now() < pausedUntil) return { connected: true, processed: 0 };
 
   let data: { connected?: boolean; messages?: MailboxMessage[]; error?: string };
   try {
-    const res = await fetch(`/api/inbox?after=${getState().waCursor ?? 0}`);
+    const res = await fetch(`/api/inbox?after=${getState().waCursor ?? 0}`, { headers: ownerHeaders() });
     data = await res.json();
+    if (res.status === 401) return { connected: false, processed: 0 };
     if (!res.ok) throw new Error(data.error);
   } catch {
     pausedUntil = Date.now() + 60_000;

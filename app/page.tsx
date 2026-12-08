@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import EnquiriesTab from "@/components/EnquiriesTab";
 import InboxTab, { type Channels } from "@/components/InboxTab";
 import MonthlyTab from "@/components/MonthlyTab";
+import OwnerUnlock from "@/components/OwnerUnlock";
 import PaymentsScreen from "@/components/PaymentsScreen";
 import SingleTab from "@/components/SingleTab";
 import TodayTab from "@/components/TodayTab";
@@ -65,6 +66,9 @@ function Dashboard() {
 
   // Every 8 s, pick up any real WhatsApp or Telegram messages.
   const [channels, setChannels] = useState<Channels>({ whatsapp: { connected: false }, telegram: { connected: false } });
+  // Bumped when the owner unlocks this device, so messages are checked straight away.
+  const [unlocks, setUnlocks] = useState(0);
+  const onUnlock = () => setUnlocks((n) => n + 1);
   useEffect(() => {
     let running = false;
     const check = async () => {
@@ -74,7 +78,7 @@ function Dashboard() {
         const [whatsapp, telegram] = await Promise.all([pullWhatsApp(), pullTelegram()]);
         setChannels({
           whatsapp: { connected: whatsapp.connected, error: whatsapp.error },
-          telegram: { connected: telegram.connected, error: telegram.error },
+          telegram: { connected: telegram.connected, error: telegram.error, locked: telegram.locked },
         });
       } finally {
         running = false;
@@ -83,7 +87,7 @@ function Dashboard() {
     void check();
     const timer = setInterval(check, 8_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [unlocks]);
   // The Payments screen opens on top of a tab; Back returns to that tab.
   const [paymentsOpen, setPaymentsOpen] = useState(false);
   const openPayments = () => {
@@ -126,10 +130,15 @@ function Dashboard() {
             <PaymentsScreen state={state} onBack={() => setPaymentsOpen(false)} />
           ) : (
             <>
+              {tab === "today" && channels.telegram.locked && (
+                <div className="mb-4">
+                  <OwnerUnlock onUnlock={onUnlock} />
+                </div>
+              )}
               {tab === "today" && <TodayTab state={state} onOpenPayments={openPayments} />}
               {tab === "monthly" && <MonthlyTab state={state} />}
               {tab === "single" && <SingleTab state={state} onOpenPayments={openPayments} />}
-              {tab === "inbox" && <InboxTab state={state} channels={channels} />}
+              {tab === "inbox" && <InboxTab state={state} channels={channels} onUnlock={onUnlock} />}
               {tab === "enquiries" && <EnquiriesTab />}
             </>
           )}
