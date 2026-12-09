@@ -40,12 +40,23 @@ export function getState(): AppState {
 
 // Store without telling React (safe while React is reading the state).
 function save(next: AppState): void {
-  cached = next;
-  cachedRaw = JSON.stringify(next);
-  try {
-    window.localStorage.setItem(STORAGE_KEY, cachedRaw);
-  } catch {
-    // Still works for this visit; it just won't survive a reload.
+  // The browser only keeps about 5 MB per site. If it's full (usually from photos), drop the
+  // photos of the oldest messages, keeping their text, until it fits: payments and settled
+  // messages must never be lost just because someone sent a lot of pictures.
+  let state = next;
+  for (;;) {
+    cached = state;
+    cachedRaw = JSON.stringify(state);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, cachedRaw);
+      return;
+    } catch (error) {
+      const full = error instanceof DOMException && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED");
+      if (!full) return; // storage blocked (e.g. private mode): still works for this visit
+      const oldest = [...state.messages].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt)).find((m) => m.image);
+      if (!oldest) return; // nothing left to shrink: still works for this visit, just not after a reload
+      state = { ...state, messages: state.messages.map((m) => (m === oldest ? { ...m, image: undefined } : m)) };
+    }
   }
 }
 

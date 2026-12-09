@@ -33,7 +33,7 @@ export function requireOwner(request: Request): Response | null {
   if (!samePassword(given, expected)) {
     recent.push(now);
     fails.set(visitor, recent);
-    if (fails.size > 10_000) fails.clear();
+    if (fails.size > 10_000) fails.delete(fails.keys().next().value!); // forget the oldest, keep the rest locked
     return Response.json({ error: "Wrong password.", locked: true }, { status: 401 });
   }
   return null;

@@ -1,9 +1,10 @@
-import { applyMessage, normalizePhone, senderContext } from "./applyMessage";
+import { applyMessage, findCustomer, normalizePhone, senderContext } from "./applyMessage";
 import { toSmallJpeg } from "./image";
 import type { MailboxMessage } from "./mailbox";
 import { forgetOwnerPassword, ownerHeaders, ownerPassword } from "./ownerKey";
 import { istDate } from "./rules/time";
 import { getState, updateState } from "./store";
+import type { Message } from "./state";
 import type { Understanding } from "./understandSchema";
 
 export type IncomingDraft = {
@@ -17,15 +18,28 @@ export type IncomingDraft = {
 
 // Sends one WhatsApp message to the AI, then applies its answer with the rules.
 // Runs in the browser; the AI call itself happens on the server.
+// A message the AI can't read the same way every time (too long, a broken photo) is kept for the
+// owner and skipped, instead of being retried forever and holding up every message behind it.
+// Errors that may pass (no internet, AI busy, out of credit) still stop and retry in a minute.
+const MAX_AI_TEXT = 4000; // the server refuses longer text
+// One sender can't use up the AI credit or fill the browser's storage by sending message after message.
+const MAX_PER_SENDER_PER_HOUR = 20;
+
 export async function processMessage(draft: IncomingDraft): Promise<{ ok: true; ms: number } | { ok: false; error: string }> {
+  const phone = normalizePhone(draft.phone);
+  const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+  const recentFromSender = getState().messages.filter((m) => m.phone === phone && m.receivedAt >= hourAgo).length;
+  if (recentFromSender >= MAX_PER_SENDER_PER_HOUR) {
+    return keepUnread(draft, phone, `Not read by the AI: this person sent more than ${MAX_PER_SENDER_PER_HOUR} messages in an hour.`);
+  }
+
   let image: string | undefined;
   try {
     image = draft.image ? await toSmallJpeg(draft.image) : undefined;
   } catch {
-    return { ok: false, error: "Couldn't read that image. Try a JPEG or PNG screenshot." };
+    return keepUnread(draft, phone, "The photo in this message couldn't be opened.");
   }
 
-  const phone = normalizePhone(draft.phone);
   const sender = senderContext(getState(), phone, istDate(draft.receivedAt));
 
   let data: { understanding?: Understanding; elapsedMs?: number; error?: string };
@@ -33,9 +47,10 @@ export async function processMessage(draft: IncomingDraft): Promise<{ ok: true; 
     const res = await fetch("/api/understand", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...ownerHeaders() },
-      body: JSON.stringify({ text: draft.text, image, receivedAt: draft.receivedAt, sender }),
+      body: JSON.stringify({ text: draft.text.slice(0, MAX_AI_TEXT), image, receivedAt: draft.receivedAt, sender }),
     });
     data = await res.json();
+    if (res.status === 400) return keepUnread(draft, phone, `The AI couldn't read this message (${data.error ?? "unreadable"}).`, image);
     if (!res.ok || !data.understanding) return { ok: false, error: data.error ?? "Something went wrong. Please try again." };
   } catch {
     return { ok: false, error: "Couldn't reach the app's server. Check your internet connection." };
@@ -56,6 +71,26 @@ export async function processMessage(draft: IncomingDraft): Promise<{ ok: true; 
     };
   });
   return { ok: true, ms };
+}
+
+// Saves a message the AI didn't read, marked "Needs you", so the owner still sees it.
+function keepUnread(draft: IncomingDraft, phone: string, reason: string, image?: string): { ok: true; ms: number } {
+  updateState((s) => {
+    const id = `msg-${Date.now().toString(36)}-${s.messages.length.toString(36)}`;
+    const message: Message = {
+      id,
+      phone,
+      senderName: findCustomer(s, phone)?.name,
+      receivedAt: draft.receivedAt,
+      text: draft.text.length > MAX_AI_TEXT ? `${draft.text.slice(0, MAX_AI_TEXT)}…` : draft.text,
+      image,
+      source: draft.source,
+      profileName: draft.profileName,
+      outcomes: [{ id: `${id}-o`, status: "attention", summary: "Read this message yourself", reason }],
+    };
+    return { ...s, messages: [...s.messages, message] };
+  });
+  return { ok: true, ms: 0 };
 }
 
 let telegramPausedUntil = 0;
